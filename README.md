@@ -12,6 +12,7 @@ VoiceInputter is a professional Windows tool that turns your voice into text and
 - **Modern Native Interface:** A responsive PyQt6 window that launches instantly and fits perfectly in your Windows workflow.
 - **Configurable Hotkeys:** Set your own global toggle combination (e.g., `CTRL+F9`) or even repetitive sequences (e.g., `F8+F8`).
 - **Voice Trigger (VAD):** Automatically start recording when you speak and stop when you're finished.
+- **Floating Recorder:** Minimize the main window and a small always-on-top record button appears. Start/stop recording, see the timer and last transcript, and open quick options (engine, language, mic, target, Auto-Send/Enter/Prefix and more) without bringing the app back. It never steals focus, so text still goes to the window you were typing in. Drag it anywhere; it remembers its position. Toggle it in the General tab.
 - **Clean Device List:** Intelligent microphone selection that filters out redundant system entries.
 
 ### 🧠 Smart Text Processing
@@ -30,7 +31,7 @@ VoiceInputter is a professional Windows tool that turns your voice into text and
 
 ### 1. Requirements
 - **Windows 10/11**
-- Choose either **ComfyUI** on port `8188` with the included `stt.json` workflow, or **Whisper (local)** in the General tab.
+- **Whisper (local)** is the default transcription engine. Alternatively choose **ComfyUI** on port `8188` with the included `stt.json` workflow in the General tab.
 - Local Whisper uses the `base` model on the CPU. The model is downloaded on first use, so that first transcription requires an internet connection and can take longer.
 
 ### 2. Getting Started

@@ -1,5 +1,14 @@
 import os
 import logging
+import importlib.util
+
+# torch (pulled in by faster-whisper) fails with WinError 1114 on c10.dll when it
+# is first loaded after PyQt6, so load it before any Qt import.
+if importlib.util.find_spec("torch") is not None:
+    try:
+        import torch  # noqa: F401
+    except Exception as e:
+        logging.getLogger(__name__).warning(f"torch preload failed: {e}")
 import uuid
 import queue
 import threading
@@ -49,6 +58,7 @@ class VoiceInputterApp:
         self.comfy = ComfyClient(logger, self.client_id)
         self.transcriber = TranscriptionBackend(self.comfy, WhisperBackend(logger))
         self.gui.cmb_backend.currentTextChanged.connect(self.set_backend)
+        self.set_backend(self.gui.cmb_backend.currentText())
         self.network = NetworkManager(self.transcriber, logger)
         self.matrix_client = MatrixManager(logger, "UserClient") # User Client (Sender)
         self.matrix_bot = MatrixManager(logger, "BotClient")    # Bot Client (Replier)
@@ -99,11 +109,9 @@ class VoiceInputterApp:
                             logger.error(f"Bot processing error: {e}")
                             
                     else:
-                        # Standard Logic
-                        if len(task) >= 2:
-                            rec = task[0]
-                            should_send = task[1]
-                            
+                        # Standard Logic: (rec, should_send)
+                        rec, should_send = task[0], task[1]
+
                         if not rec.get('deleted', False):
                             self.process_single_item(rec, should_send)
                         else:
@@ -527,8 +535,7 @@ class VoiceInputterApp:
                         self.gui.set_processing_state(self.processing_tasks_count > 0)
 
                     elif cmd == "transcription_error":
-                        self.gui.lbl_error.setText("Transcription failed: " + msg[1])
-                        self.gui.lbl_error.show()
+                        self.gui.show_error("Transcription failed: " + msg[1])
 
                     elif cmd == "set_mic":
                         try:
@@ -561,7 +568,7 @@ class VoiceInputterApp:
                         should_send = self.gui.auto_process_var.get()
                         
                         if should_send:
-                            self.gui.lbl_error.hide()
+                            self.gui.clear_error()
                             self.processing_tasks_count += 1
                             self.gui.set_processing_state(True)
                             self.processing_queue.put((rec, True))
@@ -570,7 +577,7 @@ class VoiceInputterApp:
 
                 elif msg == "manual_process":
                     if self.recordings:
-                        self.gui.lbl_error.hide()
+                        self.gui.clear_error()
                         self.processing_tasks_count += len(self.recordings)
                         self.gui.set_processing_state(True)
                         for rec in self.recordings:
@@ -622,12 +629,7 @@ class VoiceInputterApp:
                         logger.info("Cannot manually focus <Active Window> placeholder.")
 
                 elif msg == "quit":
-                    self.network.stop()
-                    self.audio.stop()
-                    self.matrix_client.stop()
-                    self.matrix_bot.stop()
-                    self.telegram.stop()
-                    os._exit(0)
+                    self.shutdown()
 
         except Exception as e:
             logger.error(f"Coordinator error: {e}")
@@ -700,8 +702,20 @@ class VoiceInputterApp:
         
         try:
             self.gui.root.mainloop()
-        except KeyboardInterrupt:
+        except (KeyboardInterrupt, SystemExit):
             pass
+        finally:
+            self.shutdown()
+
+    def shutdown(self):
+        logger.info("Shutting down.")
+        for stop in (self.network.stop, self.audio.stop, self.matrix_client.stop,
+                     self.matrix_bot.stop, self.telegram.stop):
+            try:
+                stop()
+            except Exception as e:
+                logger.error(f"Shutdown error: {e}")
+        os._exit(0)
 
     def set_backend(self, name):
         self.transcriber.selected = name
@@ -715,6 +729,8 @@ class VoiceInputterApp:
 
     def initial_scans(self):
         self.queue.put("scan_mics")
+        if self.transcriber.selected != "ComfyUI":
+            return
         try:
             langs = self.comfy.get_languages()
             self.queue.put(("update_languages", langs))

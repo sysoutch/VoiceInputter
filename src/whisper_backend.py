@@ -39,7 +39,7 @@ class TranscriptionBackend:
     def __init__(self, comfy, whisper):
         self.comfy = comfy
         self.whisper = whisper
-        self.selected = "ComfyUI"
+        self.selected = "Whisper (local)"
         self.last_error = None
 
     def process(self, audio_data, sample_rate, language="auto"):

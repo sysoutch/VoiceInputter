@@ -2,7 +2,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QH
                              QPushButton, QLabel, QTextEdit, QListWidget, QCheckBox, 
                              QComboBox, QTabWidget, QLineEdit, QFrame, QScrollArea, QStyleFactory,
                              QDialog)
-from PyQt6.QtCore import Qt, QTimer, QSize
+from PyQt6.QtCore import Qt, QTimer, QSize, QEvent
 from PyQt6.QtGui import QPalette, QColor, QFont, QIcon, QKeyEvent
 import sys
 import json
@@ -161,6 +161,7 @@ class Overlay(QMainWindow):
         self.mic_device_var = StringVar("")
         self.language_var = StringVar("auto")
         self.hotkey_var = StringVar("F9")
+        self.mini_overlay_var = BooleanVar(True)
         
         self.current_state = "READY"
         self.is_processing = False
@@ -168,6 +169,9 @@ class Overlay(QMainWindow):
 
         self.apply_dark_theme()
         self.setup_ui()
+
+        from src.mini_overlay import FloatingRecorder
+        self.mini = FloatingRecorder(self)
         
         # Shim for voice_inputter
         self.root = self 
@@ -204,6 +208,9 @@ class Overlay(QMainWindow):
             QTabWidget::pane { border: 1px solid #444; }
             QTabBar::tab { background: #3c3c3c; color: white; padding: 5px 10px; }
             QTabBar::tab:selected { background: #505050; }
+            QCheckBox::indicator { width: 12px; height: 12px; border: 1px solid #888; border-radius: 3px; background: #1e1e1e; }
+            QCheckBox::indicator:hover { border-color: #bbb; }
+            QCheckBox::indicator:checked { background: #2e7d32; border-color: #66bb6a; }
         """)
 
     def setup_ui(self):
@@ -346,7 +353,7 @@ class Overlay(QMainWindow):
         backend_layout = QHBoxLayout()
         backend_layout.addWidget(QLabel("Transcription:"))
         self.cmb_backend = QComboBox()
-        self.cmb_backend.addItems(["ComfyUI", "Whisper (local)"])
+        self.cmb_backend.addItems(["Whisper (local)", "ComfyUI"])
         backend_layout.addWidget(self.cmb_backend, 1)
         gen_layout.addLayout(backend_layout)
 
@@ -383,6 +390,11 @@ class Overlay(QMainWindow):
         btn_foc.clicked.connect(self.manual_focus_target)
         foc_layout.addWidget(btn_foc)
         gen_layout.addLayout(foc_layout)
+
+        chk_mini = QCheckBox("Floating recorder when minimized")
+        chk_mini.setToolTip("Show a small always-on-top record button with quick options while this window is minimized")
+        self.mini_overlay_var.attach(chk_mini)
+        gen_layout.addWidget(chk_mini)
 
         gen_layout.addStretch()
 
@@ -542,6 +554,29 @@ class Overlay(QMainWindow):
         self.show()
         sys.exit(self.app.exec())
 
+    def changeEvent(self, event):
+        if event.type() == QEvent.Type.WindowStateChange:
+            if self.isMinimized():
+                if self.mini_overlay_var.get():
+                    self.mini.show_floating()
+            else:
+                self.mini.hide()
+        super().changeEvent(event)
+
+    def closeEvent(self, event):
+        # The floater is a Tool window, so closing this window ends the app.
+        self.mini.hide()
+        event.accept()
+
+    def show_error(self, text):
+        self.lbl_error.setText(text)
+        self.lbl_error.show()
+        self.mini.set_error(text)
+
+    def clear_error(self):
+        self.lbl_error.hide()
+        self.mini.set_error("")
+
     def update_ui_state(self, state):
         self.current_state = state
         self._refresh_ui()
@@ -575,6 +610,7 @@ class Overlay(QMainWindow):
              self.btn_record.setText("...")
              self.btn_record.setEnabled(False)
              self.btn_record.setStyleSheet("background-color: #555;")
+        self.mini.set_state(self.current_state, self.is_processing)
 
     # Queue Actions
     def manual_toggle(self): self.queue.put("toggle")
@@ -617,9 +653,11 @@ class Overlay(QMainWindow):
 
     def update_text(self, text):
         self.txt_output.setText(text)
+        self.mini.set_last_text(text)
     
     def append_text(self, text):
         self.txt_output.append(text)
+        self.mini.set_last_text(text)
 
     def update_peers(self, peers):
         self.cmb_peers.clear()
