@@ -38,6 +38,7 @@ class FloatingRecorder(QWidget):
 
         self._build_ui()
         self._wire_mirrors()
+        self.refresh_hotkeys()
 
         self.tick = QTimer(self)
         self.tick.timeout.connect(self._on_tick)
@@ -91,13 +92,25 @@ class FloatingRecorder(QWidget):
         self.btn_record.clicked.connect(self.main.manual_toggle)
         bar.addWidget(self.btn_record)
 
+        self.btn_send = QPushButton("➤")
+        self.btn_send.setFixedSize(34, 34)
+        self.btn_send.setFont(QFont("Segoe UI", 12, QFont.Weight.Bold))
+        self.btn_send.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_send.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.btn_send.setStyleSheet(
+            "QPushButton { background-color: #1565c0; color: white; border: 2px solid #64b5f6; border-radius: 17px; }"
+            " QPushButton:hover { background-color: #1976d2; }"
+            " QPushButton:disabled { background-color: #444; border-color: #555; color: #888; }")
+        self.btn_send.clicked.connect(self.main.manual_send)
+        bar.addWidget(self.btn_send)
+
         text_col = QVBoxLayout()
         text_col.setSpacing(0)
         self.lbl_status = QLabel("Ready")
         self.lbl_status.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
         self.lbl_sub = QLabel("")
         self.lbl_sub.setStyleSheet("color: #aaa; font-size: 9pt;")
-        self.lbl_sub.setFixedWidth(130)
+        self.lbl_sub.setFixedWidth(108)
         text_col.addWidget(self.lbl_status)
         text_col.addWidget(self.lbl_sub)
         bar.addLayout(text_col, 1)
@@ -179,7 +192,6 @@ class FloatingRecorder(QWidget):
 
         actions = QHBoxLayout()
         for text, slot, tip in (("Process All", m.manual_process, "Transcribe all recordings"),
-                                ("Send Text", m.manual_send, "Send the current text"),
                                 ("Clear", m.clear_all_recs, "Delete all recordings")):
             b = QPushButton(text)
             b.setObjectName("MiniAction")
@@ -191,6 +203,10 @@ class FloatingRecorder(QWidget):
 
         self.options.setVisible(False)
         lay.addWidget(self.options)
+
+    def refresh_hotkeys(self):
+        self.btn_send.setToolTip(f"Send the transcribed text ({self.main.hotkey_text('send')})")
+        self._refresh()
 
     def _icon_btn(self, text, tip):
         b = QPushButton(text)
@@ -258,7 +274,7 @@ class FloatingRecorder(QWidget):
                      " border-radius: 22px; }} QPushButton:hover {{ background-color: {hover}; }}")
         if self.state == "RECORDING":
             self.btn_record.setText("■")
-            self.btn_record.setToolTip("Stop recording")
+            self.btn_record.setToolTip(f"Stop recording ({self.main.hotkey_text('toggle')})")
             self.btn_record.setStyleSheet(rec_style.format(bg="#d32f2f", border="#ff8a80", hover="#e53935"))
             self.btn_record.setEnabled(True)
             self.lbl_status.setText("Recording " + self._elapsed())
@@ -271,7 +287,7 @@ class FloatingRecorder(QWidget):
             self.lbl_status.setStyleSheet("color: #448aff;")
         else:
             self.btn_record.setText("●")
-            self.btn_record.setToolTip("Start recording")
+            self.btn_record.setToolTip(f"Start recording ({self.main.hotkey_text('toggle')})")
             self.btn_record.setEnabled(True)
             self.btn_record.setStyleSheet(rec_style.format(bg="#2e7d32", border="#66bb6a", hover="#388e3c"))
             if self.is_processing:
@@ -287,7 +303,8 @@ class FloatingRecorder(QWidget):
         if self.error_text and self.state != "RECORDING":
             sub, tip = self.error_text, self.error_text
         else:
-            sub = self.last_text or f"Hotkey: {self.main.lbl_hk.text()}"
+            m = self.main
+            sub = self.last_text or f"● {m.hotkey_text('toggle')}  ➤ {m.hotkey_text('send')}"
             tip = self.last_text
         metrics = self.lbl_sub.fontMetrics()
         self.lbl_sub.setText(metrics.elidedText(sub, Qt.TextElideMode.ElideRight, self.lbl_sub.width()))
@@ -304,6 +321,7 @@ class FloatingRecorder(QWidget):
             return
         if self.state == "RECORDING":
             self.lbl_status.setText("Recording " + self._elapsed())
+        self.btn_send.setEnabled(bool(self.main.txt_output.toPlainText().strip()))
         self.sync_from_main()
 
     # ------------------------------------------------------- show / position

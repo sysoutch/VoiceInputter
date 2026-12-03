@@ -10,9 +10,9 @@ VoiceInputter is a professional Windows tool that turns your voice into text and
 
 ### 🎙️ Effortless Control
 - **Modern Native Interface:** A responsive PyQt6 window that launches instantly and fits perfectly in your Windows workflow.
-- **Configurable Hotkeys:** Set your own global toggle combination (e.g., `CTRL+F9`) or even repetitive sequences (e.g., `F8+F8`).
+- **Configurable Hotkeys:** Global hotkeys for Record/Stop (default `F9`) and Send Text (default `F8`), set in the Hotkeys tab and remembered between launches. Use combinations (e.g., `CTRL+F9`) or repeated taps (e.g., `F8+F8`).
 - **Voice Trigger (VAD):** Automatically start recording when you speak and stop when you're finished.
-- **Floating Recorder:** Minimize the main window and a small always-on-top record button appears. Start/stop recording, see the timer and last transcript, and open quick options (engine, language, mic, target, Auto-Send/Enter/Prefix and more) without bringing the app back. It never steals focus, so text still goes to the window you were typing in. Drag it anywhere; it remembers its position. Toggle it in the General tab.
+- **Floating Recorder:** Minimize the main window and a small always-on-top record button appears. Start/stop recording, send the text with the ➤ button, see the timer and last transcript, and open quick options (engine, language, mic, target, Auto-Send/Enter/Prefix and more) without bringing the app back. It never steals focus, so text still goes to the window you were typing in. Drag it anywhere; it remembers its position. Toggle it in the General tab.
 - **Clean Device List:** Intelligent microphone selection that filters out redundant system entries.
 
 ### 🧠 Smart Text Processing

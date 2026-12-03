@@ -2,8 +2,8 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QH
                              QPushButton, QLabel, QTextEdit, QListWidget, QCheckBox, 
                              QComboBox, QTabWidget, QLineEdit, QFrame, QScrollArea, QStyleFactory,
                              QDialog)
-from PyQt6.QtCore import Qt, QTimer, QSize, QEvent
-from PyQt6.QtGui import QPalette, QColor, QFont, QIcon, QKeyEvent
+from PyQt6.QtCore import Qt, QTimer, QSize, QEvent, QSettings
+from PyQt6.QtGui import QPalette, QColor, QFont, QIcon, QKeyEvent, QKeySequence
 import sys
 import json
 import os
@@ -79,28 +79,21 @@ class HotkeyRecorderDialog(QDialog):
         if event.isAutoRepeat(): return
         
         key = event.key()
-        # Map Qt Key to something useful or just store the text
-        name = event.text().upper()
-        if not name or key < 32 or key > 126:
-            # Special key
-            if key == Qt.Key.Key_Control: name = "CTRL"
-            elif key == Qt.Key.Key_Shift: name = "SHIFT"
-            elif key == Qt.Key.Key_Alt: name = "ALT"
-            elif key == Qt.Key.Key_Meta: name = "META"
-            elif key == Qt.Key.Key_F1: name = "F1"
-            elif key == Qt.Key.Key_F2: name = "F2"
-            elif key == Qt.Key.Key_F3: name = "F3"
-            elif key == Qt.Key.Key_F4: name = "F4"
-            elif key == Qt.Key.Key_F5: name = "F5"
-            elif key == Qt.Key.Key_F6: name = "F6"
-            elif key == Qt.Key.Key_F7: name = "F7"
-            elif key == Qt.Key.Key_F8: name = "F8"
-            elif key == Qt.Key.Key_F9: name = "F9"
-            elif key == Qt.Key.Key_F10: name = "F10"
-            elif key == Qt.Key.Key_F11: name = "F11"
-            elif key == Qt.Key.Key_F12: name = "F12"
-            else: name = QKeyEvent.key_to_name(key).upper()
-        
+        modifiers = {Qt.Key.Key_Control: "CTRL", Qt.Key.Key_Shift: "SHIFT",
+                     Qt.Key.Key_Alt: "ALT", Qt.Key.Key_Meta: "META"}
+        if key in modifiers:
+            name = modifiers[key]
+        elif 32 < key <= 126:
+            # Qt key codes for printable keys are their (upper-case) ASCII;
+            # event.text() would give control characters while CTRL is held.
+            name = chr(key).upper()
+        else:
+            name = QKeySequence(key).toString().upper()  # F9, SPACE, ...
+        if not name:
+            return
+        if name in modifiers.values() and name in self.recorded_names:
+            return  # a modifier only counts once; F8+F8 style repeats stay
+
         # Allow multiple same keys (e.g. F8+F8)
         self.recorded_names.append(name)
         self.lbl_keys.setText("+".join(self.recorded_names))
@@ -161,6 +154,15 @@ class Overlay(QMainWindow):
         self.mic_device_var = StringVar("")
         self.language_var = StringVar("auto")
         self.hotkey_var = StringVar("F9")
+        # Global hotkeys (action -> key names), kept between launches.
+        self.settings = QSettings("VoiceInputter", "VoiceInputter")
+        self.hotkey_names = {}
+        for action, default in (("toggle", ["F9"]), ("send", ["F8"])):
+            names = self.settings.value(f"hotkeys/{action}", default)
+            if isinstance(names, str):
+                names = [names] if names else []
+            self.hotkey_names[action] = list(names or [])
+        self.hotkeys_paused = False  # True while the hotkey dialog is open
         self.mini_overlay_var = BooleanVar(True)
         
         self.current_state = "READY"
@@ -443,17 +445,34 @@ class Overlay(QMainWindow):
         self.tabs.addTab(self.tab_hk, "Hotkeys")
         hk_layout = QVBoxLayout(self.tab_hk)
         
-        hk_row = QHBoxLayout()
-        hk_row.addWidget(QLabel("Global Toggle:"))
-        self.lbl_hk = QLabel("F9")
-        self.lbl_hk.setStyleSheet("background: #1e1e1e; padding: 5px; border-radius: 3px;")
-        hk_row.addWidget(self.lbl_hk)
-        self.btn_hk_record = QPushButton("Record")
-        self.btn_hk_record.clicked.connect(self.record_hotkey)
-        hk_row.addWidget(self.btn_hk_record)
-        hk_layout.addLayout(hk_row)
+        self.hotkey_labels = {}
+        for action, title in (("toggle", "Record / Stop:"), ("send", "Send Text:")):
+            row = QHBoxLayout()
+            lbl_title = QLabel(title)
+            lbl_title.setFixedWidth(90)
+            row.addWidget(lbl_title)
+            lbl = QLabel()
+            lbl.setStyleSheet("background: #1e1e1e; padding: 5px; border-radius: 3px;")
+            row.addWidget(lbl, 1)
+            self.hotkey_labels[action] = lbl
+            btn = QPushButton("Record")
+            btn.clicked.connect(lambda _=False, a=action: self.record_hotkey(a))
+            row.addWidget(btn)
+            btn_clear = QPushButton("✕")
+            btn_clear.setFixedWidth(24)
+            btn_clear.setToolTip("Remove this hotkey")
+            btn_clear.clicked.connect(lambda _=False, a=action: self.set_hotkey(a, []))
+            row.addWidget(btn_clear)
+            hk_layout.addLayout(row)
+        self.lbl_hk = self.hotkey_labels["toggle"]  # used by the floater
+        hint = QLabel("Combinations (CTRL+F9) or repeated taps (F8+F8) work.")
+        hint.setStyleSheet("color: #999;")
+        hint.setWordWrap(True)
+        hk_layout.addWidget(hint)
         hk_layout.addStretch()
-        
+        for action in self.hotkey_labels:
+            self._show_hotkey(action)
+
         # Connect Tab
         tab_conn = QWidget()
         self.tabs.addTab(tab_conn, "Connect")
@@ -614,9 +633,7 @@ class Overlay(QMainWindow):
 
     # Queue Actions
     def manual_toggle(self): self.queue.put("toggle")
-    def manual_send(self): 
-        t = self.txt_output.toPlainText().strip()
-        if t: self.queue.put(("send_text", t))
+    def manual_send(self): self.queue.put("send_current_text")
     def manual_process(self): self.queue.put("manual_process")
     def manual_scan(self): self.queue.put("scan_network")
     def manual_scan_mics(self): self.queue.put("scan_mics")
@@ -690,18 +707,27 @@ class Overlay(QMainWindow):
     def on_mic_selected(self, index):
         self.queue.put(("set_mic", index))
 
-    def record_hotkey(self):
-        dlg = HotkeyRecorderDialog(self)
-        if dlg.exec() == QDialog.DialogCode.Accepted:
-            display = "+".join(dlg.recorded_names)
-            self.lbl_hk.setText(display)
-            # Pass names to voice_inputter to map to pynput keys
-            self.queue.put(("set_hotkey_names", dlg.recorded_names))
+    def hotkey_text(self, action):
+        return "+".join(self.hotkey_names.get(action) or []) or "None"
 
-    def update_hotkey_display(self, text):
-        self.lbl_hk.setText(text)
-        self.btn_hk_record.setText("Record")
-        self.btn_hk_record.setEnabled(True)
+    def _show_hotkey(self, action):
+        self.hotkey_labels[action].setText(self.hotkey_text(action))
+
+    def record_hotkey(self, action="toggle"):
+        self.hotkeys_paused = True  # don't trigger actions while recording keys
+        try:
+            dlg = HotkeyRecorderDialog(self)
+            if dlg.exec() == QDialog.DialogCode.Accepted:
+                self.set_hotkey(action, dlg.recorded_names)
+        finally:
+            self.hotkeys_paused = False
+
+    def set_hotkey(self, action, names):
+        self.hotkey_names[action] = list(names)
+        self.settings.setValue(f"hotkeys/{action}", list(names))
+        self._show_hotkey(action)
+        self.mini.refresh_hotkeys()
+        self.queue.put(("set_hotkey_names", action, list(names)))
 
     def move_rec(self, direction):
         row = self.list_recordings.currentRow()
