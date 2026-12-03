@@ -720,6 +720,7 @@ class VoiceInputterApp:
     def set_backend(self, name):
         self.transcriber.selected = name
         if name == "Whisper (local)":
+            self.transcriber.whisper.preload()
             self.gui.update_languages(["auto", "English", "German", "French", "Italian", "Spanish", "Japanese", "Chinese"])
         else:
             threading.Thread(target=self.scan_languages, daemon=True).start()

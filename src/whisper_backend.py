@@ -17,14 +17,36 @@ class WhisperBackend:
         self.lock = threading.Lock()
         self.last_error = None
 
+    def _ensure_model(self):
+        """Load the model once. Call with self.lock held."""
+        if self.model is not None:
+            return
+        from faster_whisper import WhisperModel
+        try:
+            # Already downloaded: load from the local cache without contacting Hugging Face.
+            self.model = WhisperModel(self.model_name, device="cpu", compute_type="int8",
+                                      local_files_only=True)
+            self.logger.info("Loaded local Whisper model %s from cache", self.model_name)
+        except Exception:
+            self.logger.info("Downloading local Whisper model %s (first use)", self.model_name)
+            self.model = WhisperModel(self.model_name, device="cpu", compute_type="int8")
+            self.logger.info("Loaded local Whisper model %s", self.model_name)
+
+    def preload(self):
+        """Load the model in the background so the first transcription is fast."""
+        def run():
+            try:
+                with self.lock:
+                    self._ensure_model()
+            except Exception as exc:
+                self.logger.error("Whisper preload failed: %s", exc)
+        threading.Thread(target=run, daemon=True).start()
+
     def process(self, audio_data, sample_rate, language="auto"):
         self.last_error = None
         try:
             with self.lock:
-                if self.model is None:
-                    from faster_whisper import WhisperModel
-                    self.logger.info("Loading local Whisper model %s", self.model_name)
-                    self.model = WhisperModel(self.model_name, device="cpu", compute_type="int8")
+                self._ensure_model()
                 name = language.lower()
                 selected_language = None if name == "auto" else LANGUAGE_CODES.get(name, name)
                 segments, _ = self.model.transcribe(INPUT_FILENAME, language=selected_language)
