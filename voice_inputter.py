@@ -39,6 +39,14 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# Matrix messages that are part of the Android app <-> bot protocol
+# (lazydevpro MyAndroidTool / matrix-comfyuibot-nodejs), not text to type.
+BOT_PROTOCOL_PREFIXES = ("AndroidSTS", "!", "Transcription:", "Translated")
+
+
+def is_bot_protocol_message(text):
+    return (text or "").lstrip().startswith(BOT_PROTOCOL_PREFIXES)
+
 class VoiceInputterApp:
     def __init__(self):
         self.queue = queue.Queue()
@@ -98,7 +106,8 @@ class VoiceInputterApp:
                             if text:
                                 logger.info(f"Bot Result: {text}")
                                 if source_type == 'matrix':
-                                    self.matrix_bot.send_text(room_or_chat_id, text)
+                                    # The Android app only reads replies in this format.
+                                    self.matrix_bot.send_text(room_or_chat_id, f"Transcription:\n{text}")
                                 elif source_type == 'telegram':
                                     self.telegram.send_text(room_or_chat_id, text)
                         except Exception as e:
@@ -465,7 +474,9 @@ class VoiceInputterApp:
 
                     elif cmd == "matrix_message":
                         msg_type, content, room_id = msg[1], msg[2], msg[3]
-                        if msg_type == "text":
+                        if msg_type == "text" and is_bot_protocol_message(content):
+                            logger.info(f"Matrix: ignoring bot protocol message: {content[:60]!r}")
+                        elif msg_type == "text":
                             logger.info(f"Matrix Text Received: {content}")
                             self.gui.append_text(f"[Matrix]: {content}")
                             

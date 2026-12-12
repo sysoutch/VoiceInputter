@@ -23,6 +23,7 @@ VoiceInputter is a professional Windows tool that turns your voice into text and
 
 ### 🌐 Advanced Connectivity
 - **Telegram & Matrix Bots:** Turn your machine into a remote transcription server. Send voice messages to your bot from any device, and it will transcribe them locally and reply with text.
+- **Android App (MyAndroidTool):** In Matrix bot mode, voice messages from the companion Android app are transcribed with Whisper and answered as `Transcription:` replies, which the app shows. The app's own commands (`AndroidSTS:`, `!translate`) and bot replies are never typed on your PC. Translation and text-to-speech still need the Node bot (`matrix-comfyuibot-nodejs`).
 - **LAN Network Mode:** Offload heavy AI processing to another powerful PC on your local network.
 
 ---
