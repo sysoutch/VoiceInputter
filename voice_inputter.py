@@ -98,11 +98,9 @@ class VoiceInputterApp:
                         
                         logger.info(f"Bot processing audio from {source_type}: {filename}")
                         
-                        from src.config import INPUT_FILENAME
                         try:
-                            shutil.copy(filename, INPUT_FILENAME)
                             lang = self.gui.language_var.get()
-                            text = self.transcriber.process(None, SAMPLE_RATE, language=lang)
+                            text = self.transcriber.transcribe_file(filename, language=lang)
                             if text:
                                 logger.info(f"Bot Result: {text}")
                                 if source_type == 'matrix':
@@ -353,11 +351,9 @@ class VoiceInputterApp:
         
         # Local Processing
         if not self.gui.network_client_var.get():
-            from src.config import INPUT_FILENAME
             try:
-                shutil.copy(filename, INPUT_FILENAME)
                 lang = self.gui.language_var.get()
-                text = self.transcriber.process(None, SAMPLE_RATE, language=lang)
+                text = self.transcriber.transcribe_file(filename, language=lang)
                 if not text:
                     detail = self.transcriber.last_error or "No text returned. Check the selected backend and audio."
                     self.queue.put(("transcription_error", detail))

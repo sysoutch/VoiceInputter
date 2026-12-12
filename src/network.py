@@ -16,11 +16,12 @@ DISCOVERY_PORT = 5001
 DISCOVERY_MSG = b"VOICE_INPUTTER_DISCOVERY"
 
 class NetworkManager:
-    def __init__(self, comfy_client, logger):
-        self.comfy = comfy_client
+    def __init__(self, transcriber, logger):
+        self.transcriber = transcriber
         self.logger = logger
         self.peers = {} # ip -> last_seen
         self.server_thread = None
+        self.httpd = None
         self.discovery_thread = None
         self.running = False
         
@@ -49,7 +50,7 @@ class NetworkManager:
 
     # --- HTTP Server ---
     def start_server(self):
-        handler = RequestHandlerFactory(self.comfy, self.logger)
+        handler = RequestHandlerFactory(self.transcriber, self.logger)
         self.httpd = ThreadedHTTPServer(("0.0.0.0", PORT), handler)
         self.server_thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         self.server_thread.start()
@@ -145,82 +146,67 @@ class NetworkManager:
 class ThreadedHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     pass
 
-def RequestHandlerFactory(comfy_client, logger):
+def _multipart_file(body, content_type):
+    """Return the bytes of the first uploaded file in a multipart/form-data body."""
+    if "boundary=" not in content_type:
+        return None
+    boundary = b"--" + content_type.split("boundary=", 1)[1].strip().strip('"').encode()
+    for part in body.split(boundary):
+        header_end = part.find(b"\r\n\r\n")
+        if header_end == -1 or b"filename=" not in part[:header_end]:
+            continue
+        content = part[header_end + 4:]
+        # Each part ends with CRLF before the next boundary. Only strip that:
+        # stripping every trailing \r, \n or - byte would cut real audio bytes.
+        return content[:-2] if content.endswith(b"\r\n") else content
+    return None
+
+
+def RequestHandlerFactory(transcriber, logger):
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
-            if self.path == '/transcribe':
-                try:
-                    # Parse Multipart
-                    # Minimal parser or use cgi? cgi is deprecated.
-                    # We can cheat and just read the body if we assume simple upload.
-                    # But requests sends multipart.
-                    # Let's try to find boundary.
-                    content_type = self.headers['Content-Type']
-                    if 'multipart/form-data' not in content_type:
-                        self.send_error(400, "Bad Content-Type")
-                        return
-                    
-                    length = int(self.headers['Content-Length'])
-                    body = self.rfile.read(length)
-                    
-                    # Extract file content (Quick and dirty multipart parsing)
-                    boundary = content_type.split("boundary=")[1].encode()
-                    parts = body.split(boundary)
-                    # Loop parts to find the file
-                    audio_bytes = None
-                    for part in parts:
-                        if b"filename=" in part:
-                            # This is the file
-                            # Find start of content (double newline)
-                            header_end = part.find(b"\r\n\r\n")
-                            if header_end != -1:
-                                content = part[header_end+4:]
-                                # Remove trailing \r\n--
-                                content = content.rstrip(b"\r\n--")
-                                audio_bytes = content
-                                break
-                    
-                    if not audio_bytes:
-                        self.send_error(400, "No file found")
-                        return
-
-                    # Save to file expected by ComfyClient
-                    # We need to hack ComfyClient to accept file path or we save to 'input_audio.wav'
-                    # ComfyClient uses INPUT_FILENAME global.
-                    # We should probably lock this if multiple requests come in?
-                    # For now, just write it.
-                    from .config import INPUT_FILENAME
-                    with open(INPUT_FILENAME, 'wb') as f:
-                        f.write(audio_bytes)
-                    
-                    # Process
-                    # We need to bypass ComfyClient.save_audio and go straight to upload/process
-                    # But ComfyClient.process takes audio_data (numpy).
-                    # We should modify ComfyClient to accept 'skip_save=True'?
-                    # Or we just use ComfyClient.upload_audio() + logic.
-                    
-                    # Wait, ComfyClient.process(audio_data) does: save_audio -> upload -> websocket.
-                    # We already saved the file.
-                    # So we can pass audio_data=None to process?
-                    # ComfyClient.process needs modification to handle "File already exists".
-                    
-                    # Let's Modify ComfyClient later. For now, assume we can call process(None) if we tweak it.
-                    # Or simpler: Trigger process with dummy data? No, save_audio checks data.
-                    
-                    # I will modify ComfyClient to check if audio_data is None, then skip save.
-                    text = comfy_client.process(None, SAMPLE_RATE)
-                    
-                    self.send_response(200)
-                    self.end_headers()
-                    self.wfile.write(text.encode() if text else b"")
-                    
-                except Exception as e:
-                    logger.error(f"Server error: {e}")
-                    self.send_error(500)
-            else:
+            path = self.path.split("?", 1)[0].rstrip("/")
+            # /transcribe: VoiceInputter PCs (multipart upload).
+            # .../comfyui/generate-stt: the Android app (raw audio body),
+            # e.g. http://<pc>:5000/api/comfyui/generate-stt
+            if path != "/transcribe" and not path.endswith("/comfyui/generate-stt"):
                 self.send_error(404)
-                
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if length <= 0:
+                    self._reply(400, "Empty request: no audio received.")
+                    return
+                body = self.rfile.read(length)
+                content_type = self.headers.get("Content-Type") or ""
+                if "multipart/form-data" in content_type:
+                    audio = _multipart_file(body, content_type)
+                    if not audio:
+                        self._reply(400, "No audio file in the upload.")
+                        return
+                else:
+                    audio = body  # raw audio (m4a, wav, ...)
+
+                logger.info(f"LAN transcription request from {self.client_address[0]} ({len(audio)} bytes)")
+                text = transcriber.transcribe_bytes(audio)
+                if text:
+                    self._reply(200, text)
+                else:
+                    detail = getattr(transcriber, "last_error", None) or "No text recognized."
+                    self._reply(500, f"Transcription failed: {detail}")
+            except Exception as e:
+                logger.error(f"Server error: {e}")
+                self._reply(500, f"Server error: {e}")
+
+        def _reply(self, code, text):
+            data = text.encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
         def log_message(self, format, *args):
             return # Suppress default logging
-            
+
     return Handler

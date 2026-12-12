@@ -1,4 +1,5 @@
 """Local transcription using faster-whisper, loaded only when selected."""
+import shutil
 import threading
 
 from .config import INPUT_FILENAME
@@ -63,6 +64,22 @@ class TranscriptionBackend:
         self.whisper = whisper
         self.selected = "Whisper (local)"
         self.last_error = None
+        # Every backend reads the shared INPUT_FILENAME, so local recordings,
+        # bot audio and LAN requests take turns.
+        self.file_lock = threading.Lock()
+
+    def transcribe_bytes(self, data, language="auto"):
+        """Transcribe audio given as bytes (any format ffmpeg reads)."""
+        with self.file_lock:
+            with open(INPUT_FILENAME, "wb") as f:
+                f.write(data)
+            return self.process(None, None, language=language)
+
+    def transcribe_file(self, path, language="auto"):
+        """Transcribe an audio file without disturbing a concurrent request."""
+        with self.file_lock:
+            shutil.copy(path, INPUT_FILENAME)
+            return self.process(None, None, language=language)
 
     def process(self, audio_data, sample_rate, language="auto"):
         backend = self.whisper if self.selected == "Whisper (local)" else self.comfy
