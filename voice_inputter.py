@@ -64,7 +64,9 @@ class VoiceInputterApp:
         self.transcriber = TranscriptionBackend(self.comfy, WhisperBackend(logger))
         self.gui.cmb_backend.currentTextChanged.connect(self.set_backend)
         self.set_backend(self.gui.cmb_backend.currentText())
-        self.network = NetworkManager(self.transcriber, logger)
+        self.network = NetworkManager(
+            self.transcriber, logger,
+            on_request=lambda ip, ok, text: self.queue.put(("lan_request", ip, ok, text)))
         self.matrix_client = MatrixManager(logger, "UserClient") # User Client (Sender)
         self.matrix_bot = MatrixManager(logger, "BotClient")    # Bot Client (Replier)
         self.matrix_bot.register_callback(self.on_matrix_message)
@@ -468,6 +470,10 @@ class VoiceInputterApp:
                         except Exception as e:
                             logger.error(f"Telegram connect dispatch error: {e}")
 
+                    elif cmd == "lan_request":
+                        ip, ok, text = msg[1], msg[2], msg[3]
+                        self.gui.set_phone_status(ip, ok, text)
+
                     elif cmd == "matrix_message":
                         msg_type, content, room_id = msg[1], msg[2], msg[3]
                         if msg_type == "text" and is_bot_protocol_message(content):
@@ -632,6 +638,7 @@ class VoiceInputterApp:
     def run(self):
         logger.info("VoiceInputter started.")
         self.network.start()
+        self.gui.set_phone_address(f"http://{self.network.local_ip}:5000/api")
         self.sync_settings()
         for action, names in self.gui.hotkey_names.items():
             self.hotkeys.set_binding(action, names)

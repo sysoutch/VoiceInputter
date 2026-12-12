@@ -477,6 +477,29 @@ class Overlay(QMainWindow):
         tab_conn = QWidget()
         self.tabs.addTab(tab_conn, "Connect")
         conn_layout = QVBoxLayout(tab_conn)
+
+        # Phone app over Wi-Fi: VoiceInputter always serves on port 5000.
+        lbl_phone = QLabel("Phone app (same Wi-Fi, no Matrix)")
+        lbl_phone.setStyleSheet("font-weight: bold;")
+        conn_layout.addWidget(lbl_phone)
+        phone_row = QHBoxLayout()
+        self.lbl_phone_url = QLabel("Starting...")
+        self.lbl_phone_url.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.lbl_phone_url.setStyleSheet("background: #1e1e1e; padding: 5px; border-radius: 3px;")
+        phone_row.addWidget(self.lbl_phone_url, 1)
+        btn_copy_url = QPushButton("Copy")
+        btn_copy_url.setToolTip("Copy the address to enter in the phone app")
+        btn_copy_url.clicked.connect(lambda: QApplication.clipboard().setText(self.lbl_phone_url.text()))
+        phone_row.addWidget(btn_copy_url)
+        conn_layout.addLayout(phone_row)
+        self.lbl_phone_status = QLabel("In the app pick \"PC over Wi-Fi\" and tap Find PC, or enter this address.")
+        self.lbl_phone_status.setWordWrap(True)
+        self.lbl_phone_status.setStyleSheet("color: #999;")
+        conn_layout.addWidget(self.lbl_phone_status)
+        sep_phone = QFrame()
+        sep_phone.setFrameShape(QFrame.Shape.HLine)
+        sep_phone.setStyleSheet("color: #444;")
+        conn_layout.addWidget(sep_phone)
         
         chk_net = QCheckBox("Network Client")
         self.network_client_var.attach(chk_net, self.toggle_network_ui)
@@ -675,6 +698,20 @@ class Overlay(QMainWindow):
     def append_text(self, text):
         self.txt_output.append(text)
         self.mini.set_last_text(text)
+
+    def set_phone_address(self, url):
+        self.lbl_phone_url.setText(url)
+
+    def set_phone_status(self, ip, ok, text):
+        import time as _time
+        when = _time.strftime("%H:%M:%S")
+        if ok:
+            preview = text if len(text) <= 60 else text[:60] + "..."
+            self.lbl_phone_status.setText(f"{when} Phone {ip}: \"{preview}\"")
+            self.lbl_phone_status.setStyleSheet("color: #81c784;")
+        else:
+            self.lbl_phone_status.setText(f"{when} Phone {ip}: failed - {text}")
+            self.lbl_phone_status.setStyleSheet("color: #ff8a80;")
 
     def update_peers(self, peers):
         self.cmb_peers.clear()

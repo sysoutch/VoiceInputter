@@ -16,8 +16,10 @@ DISCOVERY_PORT = 5001
 DISCOVERY_MSG = b"VOICE_INPUTTER_DISCOVERY"
 
 class NetworkManager:
-    def __init__(self, transcriber, logger):
+    def __init__(self, transcriber, logger, on_request=None):
         self.transcriber = transcriber
+        # on_request(client_ip, ok, text_or_error): called after each LAN request.
+        self.on_request = on_request
         self.logger = logger
         self.peers = {} # ip -> last_seen
         self.server_thread = None
@@ -50,7 +52,7 @@ class NetworkManager:
 
     # --- HTTP Server ---
     def start_server(self):
-        handler = RequestHandlerFactory(self.transcriber, self.logger)
+        handler = RequestHandlerFactory(self.transcriber, self.logger, self.on_request)
         self.httpd = ThreadedHTTPServer(("0.0.0.0", PORT), handler)
         self.server_thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         self.server_thread.start()
@@ -162,7 +164,14 @@ def _multipart_file(body, content_type):
     return None
 
 
-def RequestHandlerFactory(transcriber, logger):
+def RequestHandlerFactory(transcriber, logger, on_request=None):
+    def report(ip, ok, text):
+        if on_request:
+            try:
+                on_request(ip, ok, text)
+            except Exception:
+                pass
+
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
             path = self.path.split("?", 1)[0].rstrip("/")
@@ -191,9 +200,11 @@ def RequestHandlerFactory(transcriber, logger):
                 text = transcriber.transcribe_bytes(audio)
                 if text:
                     self._reply(200, text)
+                    report(self.client_address[0], True, text)
                 else:
                     detail = getattr(transcriber, "last_error", None) or "No text recognized."
                     self._reply(500, f"Transcription failed: {detail}")
+                    report(self.client_address[0], False, detail)
             except Exception as e:
                 logger.error(f"Server error: {e}")
                 self._reply(500, f"Server error: {e}")
